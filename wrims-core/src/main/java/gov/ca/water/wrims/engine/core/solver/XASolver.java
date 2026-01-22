@@ -18,12 +18,12 @@ import gov.ca.water.wrims.engine.core.components.Error;
 import gov.ca.water.wrims.engine.core.evaluator.DataTimeSeries;
 import gov.ca.water.wrims.engine.core.evaluator.DssOperation;
 import gov.ca.water.wrims.engine.core.evaluator.EvalConstraint;
+import gov.ca.water.wrims.engine.core.ilp.ILP;
 
 public class XASolver {
 	int modelStatus;
 	
 	public XASolver(){
-		long t1 = Calendar.getInstance().getTimeInMillis();
 		ControlData.xasolver.loadNewModel();
 		setConstraints();
 		setDVars();
@@ -31,14 +31,18 @@ public class XASolver {
 		
 		int ci=ControlData.currCycleIndex+1;
 		if (ControlData.showRunTimeMessage) System.out.println("XA Solver: Solving "+ControlData.currMonth+"/"+ControlData.currDay+"/"+ControlData.currYear+" Cycle "+ci+" ["+ControlData.currCycleName+"]");
+
+		long t1 = Calendar.getInstance().getTimeInMillis();
 		ControlData.xasolver.solveWithInfeasibleAnalysis("Output console:");
+		long t2 = Calendar.getInstance().getTimeInMillis();
+		ControlData.t_xa=ControlData.t_xa+(int) (t2-t1);
+        ILP.writeNoteLn(ILP.getYearMonthCycle(), String.format("%9.6f", (t2-t1) / 1000.0), ILP._noteFile_xa_time);
 		
 		modelStatus=ControlData.xasolver.getModelStatus();
 		if (ControlData.showRunTimeMessage) System.out.println("Model status: "+modelStatus);
 		if (modelStatus>=2)	getSolverInformation();
 		if (Error.error_solving.size()<1) assignDvar(); 
-		long t2 = Calendar.getInstance().getTimeInMillis();
-		ControlData.t_xa=ControlData.t_xa+(int) (t2-t1);
+
 	}
 	
 	public void getSolverInformation(){

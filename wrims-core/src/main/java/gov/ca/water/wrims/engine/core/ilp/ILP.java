@@ -59,6 +59,7 @@ public class ILP {
 	public static PrintWriter _noteFile;
 	public static PrintWriter _noteFile_xa_obj;
 	public static PrintWriter _noteFile_xa_int;
+	public static PrintWriter _noteFile_xa_time;
 	public static PrintWriter _noteFile_cbc_obj;
 	public static PrintWriter _noteFile_cbc_time;
 	public static PrintWriter _noteFile_cbc_int;
@@ -113,7 +114,8 @@ public class ILP {
 				_noteFile_cbc_time = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_cbc_time.log");
 				_noteFile_xa_int = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_xa_int.log");
 				_noteFile_cbc_int = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_cbc_int.log");
-				
+				_noteFile_xa_time = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_xa_time.log");
+
 				if (ControlData.currStudyDataSet.cycIntDvMap!=null) {
 					ILP.writeNote("cyc ", _noteFile_cbc_int);
 					ILP.writeNote("cyc ", _noteFile_xa_int);
