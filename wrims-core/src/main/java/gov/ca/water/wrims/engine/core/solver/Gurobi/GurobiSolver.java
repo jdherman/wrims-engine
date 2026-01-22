@@ -5,6 +5,7 @@ import com.gurobi.gurobi.*;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.Map;
 import java.util.Iterator;
@@ -21,7 +22,7 @@ import gov.ca.water.wrims.engine.core.components.Error;
 import gov.ca.water.wrims.engine.core.evaluator.DataTimeSeries;
 import gov.ca.water.wrims.engine.core.evaluator.DssOperation;
 import gov.ca.water.wrims.engine.core.evaluator.EvalConstraint;
-
+import gov.ca.water.wrims.engine.core.ilp.ILP;
 
 public class GurobiSolver {
 
@@ -57,9 +58,9 @@ public class GurobiSolver {
     public static void setLp(String CplexLpFilePath) {
 
         try {
-            //env   = new GRBEnv("TestGurobi.log");
-            //env   = new GRBEnv();
-            //env.set(GRB.IntParam.LogToConsole, 0);
+            env.resetParams(); // reset Gurobi default values (may not be needed)
+            env.set(GRB.IntParam.LogToConsole, 0);
+            env.set(GRB.IntParam.Threads, 1);
             model = new GRBModel(env, CplexLpFilePath);
         } catch (GRBException e) {
             Error.addSolvingError("File not found: " + CplexLpFilePath);
@@ -87,20 +88,32 @@ public class GurobiSolver {
 
         try {
 
+            long beginT = System.currentTimeMillis();
             model.optimize();
+            long endT = System.currentTimeMillis();
+            ILP.writeNoteLn(ILP.getYearMonthCycle(), String.format("%9.6f", (endT - beginT) / 1000.0), ILP._noteFile_gurobi_time);
 
             int optimstatus = model.get(GRB.IntAttr.Status);
             result.status = model.get(GRB.IntAttr.Status);
 
             if (optimstatus == GRB.Status.INF_OR_UNBD) {
-                model.getEnv().set(GRB.IntParam.Presolve, 0);
-                //model.getEnv().set(GRB.FloatParam.FeasibilityTol, 0.001);
+
+                System.out.println("Infeasible, rerunning with custom parameters");
+
+                // parameters determined by DWR to help infeasible cases
+                // model.getEnv().set(GRB.IntParam.Presolve, 0);
+                model.set(GRB.DoubleParam.FeasibilityTol, 1e-4); // default 1e-6
+                model.set(GRB.DoubleParam.IntFeasTol, 1e-4); // default 1e-5
+                model.set(GRB.IntParam.MIPFocus, 1); // default 0
+                model.set(GRB.IntParam.ZeroObjNodes, 1000); // default -1;
+
                 model.optimize();
                 optimstatus = model.get(GRB.IntAttr.Status);
                 result.status = model.get(GRB.IntAttr.Status);
                 //reset env
                 env = new GRBEnv();
                 env.set(GRB.IntParam.LogToConsole, 0);
+                env.set(GRB.IntParam.Threads, 1);
             }
 
             if (optimstatus == GRB.Status.OPTIMAL) {
@@ -120,7 +133,7 @@ public class GurobiSolver {
                 collectDvar(result);
                 assignDvar();
 
-            } else if (optimstatus == GRB.Status.INFEASIBLE) {
+            } else if (optimstatus == GRB.Status.INFEASIBLE || optimstatus == GRB.Status.INF_OR_UNBD) {
 
                 Error.addSolvingError("Model is infeasible");
                 //System.out.println("Model is infeasible");
@@ -163,6 +176,30 @@ public class GurobiSolver {
         Set dvarCollection = dvarMap.keySet();
         Iterator dvarIterator = dvarCollection.iterator();
 
+        // Debugging
+        // HashSet<String> extraDv1 = new HashSet<String>(dvarMap.keySet());
+        // extraDv1.removeAll(varDoubleMap.keySet());
+        // HashSet<String> extraDv2 = new HashSet<String>(varDoubleMap.keySet());
+        // extraDv2.removeAll(dvarMap.keySet());
+
+        // System.out.println("Variables in dvarMap not in varDoubleMap: ");
+        // System.out.println(extraDv1);
+        // System.out.println("Variables in varDoubleMap not in dVarMap: ");
+        // System.out.println(extraDv2);
+
+        // JH Dec 2025: edits to try to patch like CBC does
+        // add missing keys to varDoubleMap with default value 0 or lower bound
+        HashSet<String> extraDv = new HashSet<String>(dvarMap.keySet());
+        extraDv.removeAll(varDoubleMap.keySet());
+
+        for (String dvName: extraDv) {
+            Dvar dvar = dvarMap.get(dvName);
+            double value=0;
+            if (dvar.lowerBoundValue.doubleValue()>0) { value = dvar.lowerBoundValue.doubleValue();}
+            varDoubleMap.put(dvName, value);
+        }
+        // end patch
+
         while (dvarIterator.hasNext()) {
             String dvName = (String) dvarIterator.next();
             Dvar dvar = dvarMap.get(dvName);
@@ -171,15 +208,17 @@ public class GurobiSolver {
             try {
                 value = varDoubleMap.get(dvName);
             } catch (Exception e) {
-                //value = 0;  // TODO: warning!! needs work here!!
+                System.err.println("Error: dvName not found in varDoubleMap: " + dvName);
+                System.exit(1); // Exit with an error status
 
+                //value = 0;  // TODO: warning!! needs work here!!
                 //System.out.println(" This dvName not found: "+ dvName);
                 //continue;
-                try {
-                    value = (Double) dvar.getData().getData(); // use whatever is in the container.
-                } catch (Exception e2) {
-                    value = -77777777; // TODO: if this value is used, then this is probably an error in the wresl code. need to give warning.
-                }
+                // try {
+                //     value = (Double) dvar.getData().getData(); // use whatever is in the container.
+                // } catch (Exception e2) {
+                //     value = -77777777; // TODO: if this value is used, then this is probably an error in the wresl code. need to give warning.
+                // }
             }
             IntDouble id = new IntDouble(value, false);
             dvar.setData(id);

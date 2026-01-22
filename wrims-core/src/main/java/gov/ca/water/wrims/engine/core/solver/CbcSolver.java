@@ -354,6 +354,9 @@ public class CbcSolver {
 		int currDate = ControlData.currYear*100 +ControlData.currMonth;
 		isLogging = cbcLogStartDate <= currDate && currDate <=cbcLogStopDate;
 
+		// this function is not found, but it should default to one thread
+		// jCbc.setNumberThreads(model, 1);
+
         logger.info("New Problem Created: modelName={}, useLPFile={}, currentDate={}, loggingEnabled={}",
                 modelName, useLpFile, currDate, isLogging);
 
@@ -442,6 +445,7 @@ public class CbcSolver {
         if (gov.ca.water.wrims.engine.core.components.ControlData.writeCbcSolvingTime) {
             gov.ca.water.wrims.engine.core.ilp.ILP.writeNoteLn(jCbc.getModelName(solver), " " + time_second);
         }
+        ILP.writeNoteLn(ILP.getYearMonthCycle(), ""+CbcSolver.solveName+","+String.format("%9.6f",ControlData.solverTime_cbc_this), ILP._noteFile_cbc_time);			
 
         int status = solveResult[0];
         int status2 = solveResult[1];
