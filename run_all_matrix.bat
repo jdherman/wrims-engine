@@ -7,9 +7,6 @@ set JAVA_HOME="C:\Program Files\Java\jdk-21"
 REM Add the required DLLs to the PATH. Do not change if this if run from the wrims-engine root directory.
 set PATH=%PATH%;wrims-core\build\tmp\x64
 
-REM Add the external libraries to the PATH. Do not change.
-set PATH=%PATH%;%PROJECT_DIR%\Run\External
-
 REM Set the main class to run. This is the entry point for the WRIMS application. Do not change when running from wrims-engine root.
 set MAIN_CLASS=gov.ca.water.wrims.engine.core.components.ControllerBatch
 set WRIMS_CORE_JAR="wrims-core\build\libs\*"
@@ -17,6 +14,9 @@ set WRIMS_CORE_DEPENDENCIES="wrims-core\build\tmp\libs\*"
 
 FOR %%A in (adj, cc50, cc75, cc95) DO (
 	set PROJECT_DIR=C:\Users\jon\Dropbox\results\cs3\9.3.1_danube_%%A
+	REM Add the external libraries to the PATH. Do not change.
+	set PATH=%PATH%;!PROJECT_DIR!\Run\External
+
 	FOR %%B in (gurobi, cbc, xa) DO (
 		set CONFIG_FILE=cs3_%%B.config
 		echo !PROJECT_DIR!\!CONFIG_FILE!

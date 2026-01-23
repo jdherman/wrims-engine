@@ -69,7 +69,7 @@ public class FileParser {
 		parser.currentAbsolutePath = new File(inputFilePath).getAbsolutePath(); 
 		parser.currentAbsoluteParent = new File(inputFilePath).getAbsoluteFile().getParent();
 		
-		LogUtils.importantMsg("Parsing file: "+parser.currentAbsolutePath);
+		// LogUtils.importantMsg("Parsing file: "+parser.currentAbsolutePath);
 		
 		WreslTreeParser.evaluator_return parser_evaluator = parser.evaluator();
 		
@@ -225,7 +225,7 @@ public class FileParser {
 		parser.currentAbsolutePath = new File(inputFilePath).getAbsolutePath(); 
 		parser.currentAbsoluteParent = new File(inputFilePath).getAbsoluteFile().getParent();
 		
-		LogUtils.importantMsg("Parsing file: "+parser.currentAbsolutePath);
+		// LogUtils.importantMsg("Parsing file: "+parser.currentAbsolutePath);
 		
 		WreslTreeParser.mainFile_return parser_return = parser.mainFile();
 		

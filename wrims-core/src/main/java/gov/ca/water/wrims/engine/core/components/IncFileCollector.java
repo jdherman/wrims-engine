@@ -118,7 +118,7 @@ public class IncFileCollector {
 		
 		IncFileFinderParser parser = null;
 		
-		LogUtils.importantMsg("Parsing file: "+ifs.absPath);
+		// LogUtils.importantMsg("Parsing file: "+ifs.absPath);
 			
 		try {
 			parser= initParser(ifs);
