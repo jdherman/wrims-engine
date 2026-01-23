@@ -132,7 +132,7 @@ public class GurobiSolver {
                 ControlData.gurobi_objective = objval;
                 String objValueStr = Double.toString(objval);
 
-                ILP.writeNoteLn(ILP.getYearMonthCycle(), String.format("%9.6f", (endT - beginT) / 1000.0), ILP._noteFile_gurobi_time);
+                // ILP.writeNoteLn(ILP.getYearMonthCycle(), String.format("%9.6f", (endT - beginT) / 1000.0), ILP._noteFile_gurobi_time);
                 ILP.writeNoteLn(ILP.getYearMonthCycle(), objValueStr, ILP._noteFile_gurobi_obj);
 
                 collectDvar(result);

@@ -64,7 +64,7 @@ public class ControllerBatch {
 	
 	private void enableInfeasibilityLogging(int cycleIndex) {
 		// dump error to file
-		System.out.println("Enable Infeasibility Logging")
+		System.out.println("Enable Infeasibility Logging");
 		Error.writeSolvingErrorFile("Error_solving.txt");
 		Error.writeErrorLog();
 		// keep track of when infeasibility occurs
