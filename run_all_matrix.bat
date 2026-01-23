@@ -14,6 +14,7 @@ set WRIMS_CORE_DEPENDENCIES="wrims-core\build\tmp\libs\*"
 
 FOR %%A in (adj, cc50, cc75, cc95) DO (
 	set PROJECT_DIR=C:\Users\jon\Dropbox\results\cs3\9.3.1_danube_%%A
+	echo !PROJECT_DIR!
 	REM Add the external libraries to the PATH. Do not change.
 	set PATH=%PATH%;!PROJECT_DIR!\Run\External
 

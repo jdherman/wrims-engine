@@ -64,6 +64,7 @@ public class ControllerBatch {
 	
 	private void enableInfeasibilityLogging(int cycleIndex) {
 		// dump error to file
+		System.out.println("Enable Infeasibility Logging")
 		Error.writeSolvingErrorFile("Error_solving.txt");
 		Error.writeErrorLog();
 		// keep track of when infeasibility occurs
@@ -284,12 +285,12 @@ public class ControllerBatch {
 			runModelClp(sds);	
 		} else if (ControlData.solverName.equalsIgnoreCase("Cbc")&&(ControlData.cbc_debug_routeXA||ControlData.cbc_debug_routeCbc)){
 			runModelCbc(sds);
-		} else if (ILP.logging){
-			runModelILP(sds);
 		} else if (ControlData.solverName.equalsIgnoreCase("Cbc")){
 			runModelCbc(sds);
 	    } else if (ControlData.solverName.equalsIgnoreCase("XA") || ControlData.solverName.equalsIgnoreCase("XALOG") ){
 			runModelXA(sds);
+		} else if (ILP.logging){
+			runModelILP(sds);
 		} else {
 			Error.addConfigError("Solver name not recognized: "+ControlData.solverName);
 			Error.writeErrorLog();
@@ -380,15 +381,16 @@ public class ControllerBatch {
 							ControlData.isPostProcessing=true;
 							mds.processAlias();
 							if (ControlData.showRunTimeMessage) System.out.println("Assign Alias Done.");
-						}else if (infeasCyclIndex==i) {
-							enableInfeasibilityLogging(i);
-							Error.writeErrorLog();
-							noError=false;
+						// JH: Reverting changes
+						// }else if (infeasCyclIndex==i) {
+						// 	enableInfeasibilityLogging(i);
+						// 	Error.writeErrorLog();
+						// 	noError=false;
 						}else{
 							Error.writeSolvingErrorFile("Error_solving.txt");
 							Error.writeErrorLog();
-							noError=true;
-                            i=-1;                           
+							noError=false;
+                            // i=-1;                           
 						}
 						int cycleI=i+1;
 						String strCycleI=cycleI+"";
@@ -1000,21 +1002,24 @@ public class ControllerBatch {
 						if (ControlData.showRunTimeMessage) System.out.println("Solving Done.");
 						if (Error.error_solving.size()<1){
 							
+		            		ILP.writeObjValue_Gurobi();
+		            		if (ILP.loggingVariableValue) ILP.writeDvarValue_Gurobi();
+		            		ILP.closeIlpFile();
 		            	
-		            	
-		            	
-		            	
-		            		
 							ControlData.isPostProcessing=true;
 							mds.processAlias();
 							if (ControlData.showRunTimeMessage) System.out.println("Assign Alias Done.");
-						}else if (infeasCyclIndex==i) {	
-							noError=false;
+						// JH 1/23/26 - reverting some changes in latest update
+						// there may be a memory leak
+						// }else if (infeasCyclIndex==i) {	
+						// 	noError=false;
 						}else{
-							enableInfeasibilityLogging(i);
+							Error.writeSolvingErrorFile("Error_solving.txt");
+							//enableInfeasibilityLogging(i);
 							Error.writeErrorLog();
-							noError=true;
-                            i=-1;
+							noError=false;
+							// noError=true;
+                            // i=-1;
 						}
 						int cycleI=i+1;
 						String strCycleI=cycleI+"";
@@ -1668,13 +1673,14 @@ public class ControllerBatch {
 							ControlData.isPostProcessing=true;
 							mds.processAlias();
 							if (ControlData.showRunTimeMessage) System.out.println("Assign Alias Done.");
-						}else if (infeasCyclIndex==i) {
-							noError=false;
+						// }else if (infeasCyclIndex==i) {
+						// 	noError=false;
 						}else{
-							enableInfeasibilityLogging(i);
+							// enableInfeasibilityLogging(i);
+							Error.writeSolvingErrorFile("Error_solving.txt");
 							Error.writeErrorLog();
-							noError=true;
-                            i=-1;
+							noError=false;
+                            // i=-1;
 						}
 						int cycleI=i+1;
 						String strCycleI=cycleI+"";
