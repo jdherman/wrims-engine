@@ -21,4 +21,3 @@ set WRIMS_CORE_DEPENDENCIES="wrims-core\build\tmp\libs\*"
 
 %JAVA_HOME%\bin\java -Xmx4096m -Xss1024K -Dproject.dir="%PROJECT_DIR%" -cp "%WRIMS_CORE_JAR%;%WRIMS_CORE_DEPENDENCIES%" %MAIN_CLASS% -config=%PROJECT_DIR%\%CONFIG_FILE%
 
-pause

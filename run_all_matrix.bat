@@ -1,4 +1,5 @@
 @echo off
+SETLOCAL ENABLEDELAYEDEXPANSION
 
 REM Set the JAVA_HOME environment variable to the path of your java 21 JDK
 set JAVA_HOME="C:\Program Files\Java\jdk-21"
@@ -14,10 +15,11 @@ set MAIN_CLASS=gov.ca.water.wrims.engine.core.components.ControllerBatch
 set WRIMS_CORE_JAR="wrims-core\build\libs\*"
 set WRIMS_CORE_DEPENDENCIES="wrims-core\build\tmp\libs\*"
 
-FOR %%STUDY in (adj, cc50, cc75, cc95) DO (
-	set PROJECT_DIR=C:\Users\jon\Dropbox\results\cs3\9.3.1_danube_%%STUDY
-	FOR %SOLVER in (gurobi, cbc, xa) DO (
-		set CONFIG_FILE=cs3_%%SOLVER.config
-		%JAVA_HOME%\bin\java -Xmx4096m -Xss1024K -Dproject.dir="%PROJECT_DIR%" -cp "%WRIMS_CORE_JAR%;%WRIMS_CORE_DEPENDENCIES%" %MAIN_CLASS% -config=%PROJECT_DIR%\%CONFIG_FILE%
+FOR %%A in (adj, cc50, cc75, cc95) DO (
+	set PROJECT_DIR=C:\Users\jon\Dropbox\results\cs3\9.3.1_danube_%%A
+	FOR %%B in (gurobi, cbc, xa) DO (
+		set CONFIG_FILE=cs3_%%B.config
+		echo !PROJECT_DIR!\!CONFIG_FILE!
+		%JAVA_HOME%\bin\java -Xmx4096m -Xss1024K -Dproject.dir=!PROJECT_DIR! -cp "%WRIMS_CORE_JAR%;%WRIMS_CORE_DEPENDENCIES%" %MAIN_CLASS% -config=!PROJECT_DIR!\!CONFIG_FILE!
 	)
 )
