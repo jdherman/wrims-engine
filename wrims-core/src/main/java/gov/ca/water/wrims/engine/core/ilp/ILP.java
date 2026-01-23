@@ -65,6 +65,7 @@ public class ILP {
 	public static PrintWriter _noteFile_cbc_int;
 	public static PrintWriter _noteFile_cbc_int_log;
 	public static PrintWriter _noteFile_gurobi_time;
+	public static PrintWriter _noteFile_gurobi_obj;
 	public static PrintWriter _noteFile_memory;
 	public static PrintWriter _noteFile_timeusage;
 	public static PrintWriter _watchFile_xa;
@@ -153,7 +154,13 @@ public class ILP {
 
 			if (ControlData.solverName.equalsIgnoreCase("Gurobi")) {
                 _noteFile_gurobi_time = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_gurobi_time.log");
+				_noteFile_gurobi_obj = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_gurobi_obj.log");
+
             }  
+            if (ControlData.solverName.equalsIgnoreCase("XA")) {
+				_noteFile_xa_time = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_xa_time.log");
+				_noteFile_xa_obj = Tools.openFile(_ilpDir.getAbsolutePath(), "Note_xa_obj.log");
+            }
 			
 			if (CbcSolver.intLog && ControlData.solverName.equalsIgnoreCase("Cbc")){
 

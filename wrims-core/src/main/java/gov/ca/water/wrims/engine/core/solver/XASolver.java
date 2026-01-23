@@ -37,7 +37,11 @@ public class XASolver {
 		long t2 = Calendar.getInstance().getTimeInMillis();
 		ControlData.t_xa=ControlData.t_xa+(int) (t2-t1);
         ILP.writeNoteLn(ILP.getYearMonthCycle(), String.format("%9.6f", (t2-t1) / 1000.0), ILP._noteFile_xa_time);
-		
+
+        double objValue = ControlData.xasolver.getObjective();
+		String objValueStr = Double.toString(objValue);
+        ILP.writeNoteLn(ILP.getYearMonthCycle(), objValueStr, ILP._noteFile_xa_obj);
+
 		modelStatus=ControlData.xasolver.getModelStatus();
 		if (ControlData.showRunTimeMessage) System.out.println("Model status: "+modelStatus);
 		if (modelStatus>=2)	getSolverInformation();
