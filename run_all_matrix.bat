@@ -21,6 +21,6 @@ FOR %%A in (adj, cc50, cc75, cc95) DO (
 	FOR %%B in (gurobi, cbc, xa) DO (
 		set CONFIG_FILE=cs3_%%B.config
 		echo !PROJECT_DIR!\!CONFIG_FILE!
-		%JAVA_HOME%\bin\java -Xmx8192m -Xss2048K -Dproject.dir=!PROJECT_DIR! -cp "%WRIMS_CORE_JAR%;%WRIMS_CORE_DEPENDENCIES%" %MAIN_CLASS% -config=!PROJECT_DIR!\!CONFIG_FILE!
+		%JAVA_HOME%\bin\java -Xmx4096m -Xss1024K -Dproject.dir=!PROJECT_DIR! -cp "%WRIMS_CORE_JAR%;%WRIMS_CORE_DEPENDENCIES%" %MAIN_CLASS% -config=!PROJECT_DIR!\!CONFIG_FILE!
 	)
 )
