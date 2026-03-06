@@ -342,9 +342,13 @@ public class GurobiSolver {
                 double coef = ec.getEvalExpression().getMultiplier().get(multName).getData().doubleValue();
                 GRBVar var = directVarMap.get(multName);
                 if (var == null) {
-                    Error.addSolvingError("Missing variable in Gurobi direct build: " + multName);
-                    var = model.addVar(0.0, 1.0e23, 0.0, GRB.CONTINUOUS, multName);
-                    directVarMap.put(multName, var);
+                    if (multName.startsWith("slack__") || multName.startsWith("surplus__")) {
+                        var = model.addVar(0.0, 1.0e23, 0.0, GRB.CONTINUOUS, multName);
+                        directVarMap.put(multName, var);
+                    } else {
+                        Error.addSolvingError("Missing variable in Gurobi direct build: " + multName);
+                        continue;
+                    }
                 }
                 expr.addTerm(coef, var);
             }
