@@ -984,14 +984,18 @@ public class ControllerBatch {
 							Error.writeErrorLog();
 							noError=false;
 						} else {	
-							ILP.setIlpFile();
-							ILP.writeIlp();
+							if (ILP.logging) {
+								ILP.setIlpFile();
+								ILP.writeIlp();
+							}
 							if (ILP.loggingVariableValue) {
 								ILP.setVarFile();
 								ILP.writeSvarValue();
+								if (!ILP.logging) {
+									ILP.findDvarEffective();
+								}
 							}
-							GurobiSolver.setLp(ILP.cplexLpFilePath);
-							GurobiSolver.solve();
+							GurobiSolver.solveDirect();
 						}
 
 						// check monitored dvar list. they are slack and surplus generated automatically 

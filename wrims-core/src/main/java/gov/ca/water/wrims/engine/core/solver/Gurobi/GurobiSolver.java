@@ -3,17 +3,19 @@ package gov.ca.water.wrims.engine.core.solver.Gurobi;
 import com.gurobi.gurobi.*;
 
 import java.io.File;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.Map;
 import java.util.Iterator;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.Collections;
 
 import gov.ca.water.wrims.engine.core.commondata.wresldata.Dvar;
 import gov.ca.water.wrims.engine.core.commondata.wresldata.StudyDataSet;
 import gov.ca.water.wrims.engine.core.commondata.wresldata.WeightElement;
+import gov.ca.water.wrims.engine.core.commondata.wresldata.Param;
 import gov.ca.water.wrims.engine.core.commondata.solverdata.*;
 import gov.ca.water.wrims.engine.core.components.ControlData;
 import gov.ca.water.wrims.engine.core.components.FilePaths;
@@ -65,6 +67,21 @@ public class GurobiSolver {
         } catch (GRBException e) {
             Error.addSolvingError("File not found: " + CplexLpFilePath);
             //e.printStackTrace();
+        }
+
+    }
+
+    public static void solveDirect() {
+
+        try {
+            env.resetParams();
+            env.set(GRB.IntParam.LogToConsole, 0);
+            env.set(GRB.IntParam.Threads, 1);
+            model = new GRBModel(env);
+            buildDirectModel();
+            solve();
+        } catch (GRBException e) {
+            Error.addSolvingError("Error code: " + e.getErrorCode() + ". " + e.getMessage());
         }
 
     }
@@ -277,6 +294,82 @@ public class GurobiSolver {
 
         }
 
+    }
+
+    private static void buildDirectModel() throws GRBException {
+
+        Map<String, Dvar> dvarMap = SolverData.getDvarMap();
+        Map<String, WeightElement> activeWeightMap = getActiveWeightMap();
+        Map<String, GRBVar> directVarMap = new HashMap<String, GRBVar>();
+
+        for (String dvarName : dvarMap.keySet()) {
+            Dvar dvar = dvarMap.get(dvarName);
+            double lb = dvar.lowerBoundValue.doubleValue();
+            double ub = dvar.upperBoundValue.doubleValue();
+            char vtype = dvar.integer.equalsIgnoreCase(Param.yes) ? GRB.INTEGER : GRB.CONTINUOUS;
+            double obj = 0.0;
+            WeightElement weightElement = activeWeightMap.get(dvarName);
+            if (weightElement != null) {
+                obj = weightElement.getValue();
+            }
+            GRBVar gv = model.addVar(lb, ub, obj, vtype, dvarName);
+            directVarMap.put(dvarName, gv);
+        }
+
+        model.set(GRB.IntAttr.ModelSense, GRB.MAXIMIZE);
+        model.update();
+        addDirectConstraints(directVarMap);
+    }
+
+    private static void addDirectConstraints(Map<String, GRBVar> directVarMap) throws GRBException {
+
+        Map<String, EvalConstraint> constraintMap = SolverData.getConstraintDataMap();
+        ArrayList<String> sortedConstraint = new ArrayList<String>(constraintMap.keySet());
+        Collections.sort(sortedConstraint);
+
+        for (String constraintName : sortedConstraint) {
+            EvalConstraint ec = constraintMap.get(constraintName);
+            if (ec.getEvalExpression().isNumeric()) {
+                continue; // skip trivial constraint
+            }
+
+            GRBLinExpr expr = new GRBLinExpr();
+            ArrayList<String> sortedTerm = new ArrayList<String>(ec.getEvalExpression().getMultiplier().keySet());
+            Collections.sort(sortedTerm);
+
+            for (String multName : sortedTerm) {
+                double coef = ec.getEvalExpression().getMultiplier().get(multName).getData().doubleValue();
+                GRBVar var = directVarMap.get(multName);
+                if (var == null) {
+                    Error.addSolvingError("Missing variable in Gurobi direct build: " + multName);
+                    continue;
+                }
+                expr.addTerm(coef, var);
+            }
+
+            String sign = ec.getSign();
+            double rhs = -ec.getEvalExpression().getValue().getData().doubleValue();
+            if (sign.equals("=")) {
+                model.addConstr(expr, GRB.EQUAL, rhs, constraintName);
+            } else if (sign.equals("<") || sign.equals("<=")) {
+                model.addConstr(expr, GRB.LESS_EQUAL, rhs, constraintName);
+            } else if (sign.equals(">") || sign.equals(">=")) {
+                model.addConstr(expr, GRB.GREATER_EQUAL, rhs, constraintName);
+            }
+        }
+    }
+
+    private static Map<String, WeightElement> getActiveWeightMap() {
+
+        Map<String, WeightElement> activeWeightMap = new HashMap<String, WeightElement>();
+
+        for (String usedSlackSurplus : ControlData.currModelDataSet.usedWtSlackSurplusList) {
+            activeWeightMap.put(usedSlackSurplus, SolverData.getWeightSlackSurplusMap().get(usedSlackSurplus));
+        }
+
+        activeWeightMap.putAll(SolverData.getWeightMap());
+
+        return activeWeightMap;
     }
 
     public static void addConditionalSlackSurplusToDvarMap(Map<String, Dvar> dvarMap, String multName) {

@@ -309,7 +309,9 @@ public class ILP {
 		double objValue = ControlData.gurobi_objective;
 		String objValueStr = Double.toString(objValue);
 		
-		writeObjValue(objValueStr, _cplexLpFile, cplexLp_comment_Symbol);
+		if (ILP.loggingCplexLp && _cplexLpFile != null) {
+			writeObjValue(objValueStr, _cplexLpFile, cplexLp_comment_Symbol);
+		}
 		if (ILP.loggingLpSolve) writeObjValue(objValueStr, _lpSolveFile, lpSolve_comment_Symbol);
 		if (ILP.loggingAmpl)    writeObjValue(objValueStr, _amplFile, ampl_comment_Symbol);
 
@@ -423,6 +425,9 @@ public class ILP {
 	}
 	public static void writeDvarValue_Gurobi() {
 		
+		if (dvar_effective == null) {
+			findDvarEffective();
+		}
 		writeDvarValue_Gurobi(_dvarFile, dvar_effective);
 		_dvarFile.flush();
 		

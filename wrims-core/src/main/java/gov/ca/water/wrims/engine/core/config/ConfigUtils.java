@@ -827,11 +827,6 @@ public class ConfigUtils {
         }else if (ControlData.solverName.equalsIgnoreCase("lpsolve")) {
             configMap.put("ilplog","yes");
             ILP.loggingLpSolve = true;
-        }else if (ControlData.solverName.equalsIgnoreCase("Gurobi")) {
-            configMap.put("ilplog","yes");
-            ILP.loggingCplexLp = true;
-        }
-
         String strIlpLog = configMap.get("ilplog");
         if (strIlpLog.equalsIgnoreCase("yes") || strIlpLog.equalsIgnoreCase("true")) {
             ILP.logging = true;
