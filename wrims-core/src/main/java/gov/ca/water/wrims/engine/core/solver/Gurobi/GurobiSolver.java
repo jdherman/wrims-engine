@@ -341,7 +341,9 @@ public class GurobiSolver {
                 double coef = ec.getEvalExpression().getMultiplier().get(multName).getData().doubleValue();
                 GRBVar var = directVarMap.get(multName);
                 if (var == null) {
-                    if (multName.startsWith("slack__") || multName.startsWith("surplus__")) {
+                    String multNameNorm = multName.trim();
+                    String multNameLower = multNameNorm.toLowerCase();
+                    if (multNameLower.startsWith("slack__") || multNameLower.startsWith("surplus__")) {
                         var = model.addVar(0.0, 1.0e23, 0.0, GRB.CONTINUOUS, multName);
                         directVarMap.put(multName, var);
                     } else {
