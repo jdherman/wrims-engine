@@ -35,7 +35,7 @@ import gov.ca.water.wrims.engine.core.components.Error;
 
 public class ModelDataSet implements Serializable {
 
-	private static final ForkJoinPool pool = new ForkJoinPool(ControlData.nThreads);
+	private static final ForkJoinPool pool = new ForkJoinPool();
 	
 	private static final long serialVersionUID = 1L;
 	// / weight table   // <objName,  <itemName, value>>
@@ -648,3 +648,4 @@ public class ModelDataSet implements Serializable {
 		asFutMap = new HashMap<String, Alias>();
 	}
 }
+
