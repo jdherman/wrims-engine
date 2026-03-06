@@ -299,7 +299,6 @@ public class GurobiSolver {
     private static void buildDirectModel() throws GRBException {
 
         Map<String, Dvar> dvarMap = SolverData.getDvarMap();
-        addMissingDvarsFromConstraints(dvarMap);
         Map<String, WeightElement> activeWeightMap = getActiveWeightMap();
         Map<String, GRBVar> directVarMap = new HashMap<String, GRBVar>();
 
@@ -376,23 +375,6 @@ public class GurobiSolver {
         activeWeightMap.putAll(SolverData.getWeightMap());
 
         return activeWeightMap;
-    }
-
-    private static void addMissingDvarsFromConstraints(Map<String, Dvar> dvarMap) {
-
-        Map<String, EvalConstraint> constraintMap = SolverData.getConstraintDataMap();
-        for (String constraintName : constraintMap.keySet()) {
-            EvalConstraint ec = constraintMap.get(constraintName);
-            if (ec.getEvalExpression().isNumeric()) {
-                continue;
-            }
-            for (String multName : ec.getEvalExpression().getMultiplier().keySet()) {
-                if (!dvarMap.containsKey(multName) &&
-                        (multName.startsWith("slack__") || multName.startsWith("surplus__"))) {
-                    addConditionalSlackSurplusToDvarMap(dvarMap, multName);
-                }
-            }
-        }
     }
 
     public static void addConditionalSlackSurplusToDvarMap(Map<String, Dvar> dvarMap, String multName) {
