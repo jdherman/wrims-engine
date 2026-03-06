@@ -5,7 +5,6 @@ import com.gurobi.gurobi.*;
 import java.io.File;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedList;
 import java.util.Map;
 import java.util.Iterator;
 import java.util.Set;
@@ -13,7 +12,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 
 import gov.ca.water.wrims.engine.core.commondata.wresldata.Dvar;
-import gov.ca.water.wrims.engine.core.commondata.wresldata.StudyDataSet;
 import gov.ca.water.wrims.engine.core.commondata.wresldata.WeightElement;
 import gov.ca.water.wrims.engine.core.commondata.wresldata.Param;
 import gov.ca.water.wrims.engine.core.commondata.solverdata.*;
@@ -31,18 +29,6 @@ public class GurobiSolver {
     public static Map<String, Double> varDoubleMap;
     static GRBEnv env;
     static GRBModel model;
-    int modelStatus;
-    Map<String, GRBVar> varMap = new HashMap<String, GRBVar>();
-
-    public GurobiSolver() throws GRBException {
-
-        setDVars();
-        setConstraints();
-        model.optimize();
-        assignDvar();
-        Output();
-
-    }
 
     public static void initialize() {
 
@@ -74,6 +60,11 @@ public class GurobiSolver {
     public static void solveDirect() {
 
         try {
+            if (env == null) {
+                System.err.println("Gurobi direct build called with null environment.");
+                Error.addSolvingError("Gurobi environment not initialized.");
+                return;
+            }
             env.resetParams();
             env.set(GRB.IntParam.LogToConsole, 0);
             env.set(GRB.IntParam.Threads, 1);
@@ -104,6 +95,11 @@ public class GurobiSolver {
         LpResult result = new LpResult();
 
         try {
+            if (model == null) {
+                System.err.println("Gurobi solve called with null model.");
+                Error.addSolvingError("Gurobi model not initialized.");
+                return;
+            }
 
             long beginT = System.currentTimeMillis();
             model.optimize();
@@ -115,7 +111,7 @@ public class GurobiSolver {
 
             if (optimstatus == GRB.Status.INF_OR_UNBD) {
 
-                System.out.println("Infeasible, rerunning with custom parameters");
+                System.out.println("Infeasible or unbounded, rerunning with custom parameters");
 
                 // parameters determined by DWR to help infeasible cases
                 // model.getEnv().set(GRB.IntParam.Presolve, 0);
@@ -127,10 +123,6 @@ public class GurobiSolver {
                 model.optimize();
                 optimstatus = model.get(GRB.IntAttr.Status);
                 result.status = model.get(GRB.IntAttr.Status);
-                //reset env
-                env = new GRBEnv();
-                env.set(GRB.IntParam.LogToConsole, 0);
-                env.set(GRB.IntParam.Threads, 1);
             }
 
             if (optimstatus == GRB.Status.OPTIMAL) {
@@ -403,141 +395,5 @@ public class GurobiSolver {
         dvar.upperBoundValue = 1.0e23;
         dvar.lowerBoundValue = 0.0;
         dvarMap.put(multName, dvar);
-    }
-
-    public void setDVars() throws GRBException {
-        Map<String, Dvar> DvarMap = SolverData.getDvarMap();
-        Set DvarCollection = DvarMap.keySet();
-        Iterator dvarIterator = DvarCollection.iterator();
-
-        while (dvarIterator.hasNext()) {
-            String dvarName = (String) dvarIterator.next();
-            Dvar dvar = DvarMap.get(dvarName);
-            double testWeight = 0;
-
-            Map<String, WeightElement> weightMap = SolverData.getWeightMap();
-            Set weightCollection = weightMap.keySet();
-            Iterator weightIterator = weightCollection.iterator();
-            String weightName = (String) weightIterator.next();
-
-            double lb = dvar.lowerBoundValue.doubleValue();
-            double ub = dvar.upperBoundValue.doubleValue();
-
-            if (weightMap.containsKey(dvarName)) {
-                double weight = -weightMap.get(dvarName).getValue();
-                GRBVar gv = model.addVar(lb, ub, weight, GRB.CONTINUOUS, dvarName);
-                varMap.put(dvarName, gv);
-
-                testWeight = weight;
-            } else {
-                GRBVar VarName = model.addVar(lb, ub, 0, GRB.CONTINUOUS, dvarName);
-                varMap.put(dvarName, VarName);
-            }
-            model.update();
-        }
-    }
-
-    private void setConstraints() throws GRBException {
-        Map<String, EvalConstraint> constraintMap = SolverData.getConstraintDataMap();
-        Set constraintCollection = constraintMap.keySet();
-        Iterator constraintIterator = constraintCollection.iterator();
-
-        while (constraintIterator.hasNext()) {
-            String constraintName = (String) constraintIterator.next();
-            EvalConstraint ec = constraintMap.get(constraintName);
-            HashMap<String, IntDouble> multMap = ec.getEvalExpression().getMultiplier();
-            Set multCollection = multMap.keySet();
-            Iterator multIterator = multCollection.iterator();
-            GRBLinExpr expr = new GRBLinExpr();
-            double[] jack = new double[multCollection.size() + 1];
-            int counter = 1;
-
-            while (multIterator.hasNext()) {
-                String multName = (String) multIterator.next();
-                double coef = multMap.get(multName).getData().doubleValue();
-                GRBVar var = varMap.get(multName);
-                expr.addTerm(coef, var);
-                jack[counter] = coef;
-                counter++;
-            }
-            if (ec.getSign().equals("=")) {
-                model.addConstr(expr, GRB.EQUAL, -ec.getEvalExpression().getValue().getData().doubleValue(), constraintName);
-            } else if (ec.getSign().equals("<") || ec.getSign().equals("<=")) {
-                model.addConstr(expr, GRB.LESS_EQUAL, -ec.getEvalExpression().getValue().getData().doubleValue(), constraintName);
-            } else if (ec.getSign().equals(">") || ec.getSign().equals(">=")) {
-                model.addConstr(expr, GRB.GREATER_EQUAL, -ec.getEvalExpression().getValue().getData().doubleValue(), constraintName);
-            }
-        }
-    }
-
-    private void checkStatus() throws GRBException {
-        int status = model.get(GRB.IntAttr.Status);
-        if (status == GRB.Status.UNBOUNDED) {
-            System.out.println("The model cannot be solved " + "because it is unbounded");
-            return;
-        }
-        if (status == GRB.Status.OPTIMAL) {
-            System.out.println("The optimal objective is " + model.get(GRB.DoubleAttr.ObjVal));
-            return;
-        }
-        if (status != GRB.Status.INF_OR_UNBD && status != GRB.Status.INFEASIBLE) {
-            System.out.println("Optimization was stopped with status " + status);
-            return;
-        }
-
-        // do IIS
-        System.out.println("The model is infeasible; computing IIS");
-        LinkedList<String> removed = new LinkedList<String>();
-
-        // Loop until we reduce to a model that can be solved
-        while (true) {
-            model.computeIIS();
-            System.out.println("\nThe following constraint cannot be satisfied:");
-            for (GRBConstr c : model.getConstrs()) {
-                if (c.get(GRB.IntAttr.IISConstr) == 1) {
-                    System.out.println(c.get(GRB.StringAttr.ConstrName));
-                    // Remove a single constraint from the model
-                    removed.add(c.get(GRB.StringAttr.ConstrName));
-                    model.remove(c);
-                    break;
-                }
-            }
-
-            System.out.println();
-            model.optimize();
-            status = model.get(GRB.IntAttr.Status);
-
-            if (status == GRB.Status.UNBOUNDED) {
-                System.out.println("The model cannot be solved " + "because it is unbounded");
-                return;
-            }
-            if (status == GRB.Status.OPTIMAL) {
-                break;
-            }
-            if (status != GRB.Status.INF_OR_UNBD && status != GRB.Status.INFEASIBLE) {
-                System.out.println("Optimization was stopped with status " + status);
-                return;
-            }
-        }
-
-        System.out.println("\nThe following constraints were removed " + "to get a feasible LP:");
-        for (String s : removed) {
-            System.out.print(s + " ");
-        }
-        System.out.println();
-    }
-
-    private void Output() throws GRBException {
-        Map<String, Dvar> dvarMap = ControlData.currDvMap;
-        Set dvarCollection = dvarMap.keySet();
-        Iterator dvarIterator = dvarCollection.iterator();
-
-        while (dvarIterator.hasNext()) {
-            String dvName = (String) dvarIterator.next();
-            Dvar dvar = dvarMap.get(dvName);
-            System.out.print(dvName + ": " + dvar.getData().getData() + "\n");
-        }
-
-        System.out.println("Obj: " + model.get(GRB.DoubleAttr.ObjVal));
     }
 }
