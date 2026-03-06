@@ -347,6 +347,10 @@ public class GurobiSolver {
                         var = model.addVar(0.0, 1.0e23, 0.0, GRB.CONTINUOUS, multName);
                         directVarMap.put(multName, var);
                     } else {
+                        System.out.println("Gurobi direct build missing var diagnostics:");
+                        System.out.println(debugVarName(multName, "raw"));
+                        System.out.println(debugVarName(multNameNorm, "trim"));
+                        System.out.println(debugVarName(multNameLower, "lower"));
                         Error.addSolvingError("Missing variable in Gurobi direct build: " + multName);
                         continue;
                     }
@@ -377,6 +381,33 @@ public class GurobiSolver {
         activeWeightMap.putAll(SolverData.getWeightMap());
 
         return activeWeightMap;
+    }
+
+    private static String debugVarName(String name, String label) {
+        if (name == null) {
+            return label + ": <null>";
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append(label).append(": len=").append(name.length()).append(" value=[");
+        for (int i = 0; i < name.length(); i++) {
+            char ch = name.charAt(i);
+            if (ch >= 32 && ch <= 126) {
+                sb.append(ch);
+            } else {
+                sb.append(String.format("\\u%04x", (int) ch));
+            }
+        }
+        sb.append("] codepoints=[");
+        for (int i = 0; i < name.length(); i++) {
+            if (i > 0) sb.append(' ');
+            sb.append(String.format("%04x", (int) name.charAt(i)));
+        }
+        sb.append("]");
+        sb.append(" startsWith(slack__)= ").append(name.startsWith("slack__"));
+        sb.append(" startsWith(surplus__)= ").append(name.startsWith("surplus__"));
+        sb.append(" contains(slack)= ").append(name.toLowerCase().contains("slack"));
+        sb.append(" contains(surplus)= ").append(name.toLowerCase().contains("surplus"));
+        return sb.toString();
     }
 
     public static void addConditionalSlackSurplusToDvarMap(Map<String, Dvar> dvarMap, String multName) {
