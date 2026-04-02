@@ -315,6 +315,7 @@ public class ILP {
 		if (ILP.loggingLpSolve) writeObjValue(objValueStr, _lpSolveFile, lpSolve_comment_Symbol);
 		if (ILP.loggingAmpl)    writeObjValue(objValueStr, _amplFile, ampl_comment_Symbol);
 
+		writeNoteLn(getYearMonthCycle(), objValueStr, _noteFile_gurobi_obj);
 		writeObjValueLog(getYearMonthCycle(), objValueStr, _objValueFile);
 
 	}

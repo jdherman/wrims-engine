@@ -105,6 +105,7 @@ public class GurobiSolver {
     public static void solve() {
 
         LpResult result = new LpResult();
+        boolean triedBackupSolve = false;
 
         try {
             if (model == null) {
@@ -121,22 +122,37 @@ public class GurobiSolver {
             int optimstatus = model.get(GRB.IntAttr.Status);
             result.status = model.get(GRB.IntAttr.Status);
 
-            if (optimstatus == GRB.Status.OPTIMAL) {
-                populateResultFromCurrentModel(result);
+            if (optimstatus == GRB.Status.INFEASIBLE || optimstatus == GRB.Status.INF_OR_UNBD) {
+                triedBackupSolve = true;
+                optimstatus = solveWithBackupParams(optimstatus);
+                result.status = optimstatus;
+            }
+
+            if (hasUsableSolution(optimstatus)) {
+                updateCurrentObjectiveFromModel();
+                populateResultFromCurrentModel(result, getCurrentSolutionSnapshot());
                 collectDvar(result);
                 assignDvar();
-
             } else if (optimstatus == GRB.Status.INFEASIBLE || optimstatus == GRB.Status.INF_OR_UNBD) {
-                boolean recovered = solveWithFeasRelax(result, optimstatus);
-                if (recovered) {
+                optimstatus = solveWithFeasRelax(optimstatus);
+                result.status = optimstatus;
+
+                if (hasUsableSolution(optimstatus)) {
+                    updateCurrentObjectiveFromModel();
+                    populateResultFromCurrentModel(result, getCurrentSolutionSnapshot());
                     collectDvar(result);
                     assignDvar();
+                } else if (optimstatus == GRB.Status.UNBOUNDED) {
+                    Error.addSolvingError("Model is unbounded after Gurobi feasRelax");
                 } else {
-                    Error.addSolvingError("Model is infeasible after Gurobi feasRelax");
+                    Error.addSolvingError("Model is " + getGurobiStatusText(optimstatus) + " after Gurobi feasRelax");
                 }
             } else if (optimstatus == GRB.Status.UNBOUNDED) {
-                Error.addSolvingError("Model is unbounded");
-                //System.out.println("Model is unbounded");
+                if (triedBackupSolve) {
+                    Error.addSolvingError("Model is unbounded after Gurobi backup solve");
+                } else {
+                    Error.addSolvingError("Model is unbounded");
+                }
             } else {
                 Error.addSolvingError("Optimization was stopped with status = " + optimstatus);
             }
@@ -266,7 +282,16 @@ public class GurobiSolver {
 
     }
 
-    private static boolean solveWithFeasRelax(LpResult result, int originalStatus) throws GRBException {
+    private static int solveWithBackupParams(int originalStatus) throws GRBException {
+        System.out.println("Gurobi backup solve invoked for " + ILP.getYearMonthCycle() + " after status " + originalStatus);
+        ILP.writeNoteLn(ILP.getYearMonthCycle(), "Gurobi backup solve invoked after status " + originalStatus, ILP._noteFile);
+
+        applyBackupMipParams();
+        model.optimize();
+        return disambiguateStatus(model.get(GRB.IntAttr.Status));
+    }
+
+    private static int solveWithFeasRelax(int originalStatus) throws GRBException {
 
         System.out.println("Gurobi feasRelax invoked for " + ILP.getYearMonthCycle() + " after status " + originalStatus);
         ILP.writeNoteLn(ILP.getYearMonthCycle(), "Gurobi feasRelax invoked after status " + originalStatus, ILP._noteFile);
@@ -275,43 +300,39 @@ public class GurobiSolver {
         // 0 uses the default relaxation cost metric, true enforces minimum relaxation first,
         // true allows variable bound relaxation, and true allows constraint relaxation.
         double relaxObjective = model.feasRelax(0, true, true, true);
-        applyBackupMipParamsForFeasRelax();
+        applyBackupMipParams();
         model.optimize();
 
-        int relaxedStatus = model.get(GRB.IntAttr.Status);
-        if (relaxedStatus == GRB.Status.INF_OR_UNBD) {
-            model.set(GRB.IntParam.DualReductions, 0);
-            model.optimize();
-            relaxedStatus = model.get(GRB.IntAttr.Status);
-        }
+        int relaxedStatus = disambiguateStatus(model.get(GRB.IntAttr.Status));
         int solutionCount = model.get(GRB.IntAttr.SolCount);
-        result.status = relaxedStatus;
         GurobiSolutionSnapshot solutionSnapshot = solutionCount > 0 ? getCurrentSolutionSnapshot() : null;
         writeFeasRelaxReport(originalStatus, relaxedStatus, solutionCount, relaxObjective, solutionSnapshot);
-
-        // Continue the WRIMS run when Gurobi produced any relaxed solution, even if the
-        // status is not OPTIMAL, because the sequential model benefits from a usable fallback.
-        if (relaxedStatus == GRB.Status.OPTIMAL || solutionCount > 0) {
-            populateResultFromCurrentModel(result, solutionSnapshot);
-            return true;
-        }
-
-        return false;
+        return relaxedStatus;
     }
 
-    private static void applyBackupMipParamsForFeasRelax() throws GRBException {
+    private static void applyBackupMipParams() throws GRBException {
         model.set(GRB.DoubleParam.FeasibilityTol, 1e-4);
         model.set(GRB.DoubleParam.IntFeasTol, 1e-4);
         model.set(GRB.IntParam.MIPFocus, 1);
         model.set(GRB.IntParam.ZeroObjNodes, 1000);
     }
 
-    private static void populateResultFromCurrentModel(LpResult result) throws GRBException {
+    private static int disambiguateStatus(int status) throws GRBException {
+        if (status == GRB.Status.INF_OR_UNBD) {
+            model.set(GRB.IntParam.DualReductions, 0);
+            model.optimize();
+            status = model.get(GRB.IntAttr.Status);
+        }
+        return status;
+    }
+
+    private static void updateCurrentObjectiveFromModel() throws GRBException {
         double objval = model.get(GRB.DoubleAttr.ObjVal);
         ControlData.gurobi_objective = objval;
-        ILP.writeNoteLn(ILP.getYearMonthCycle(), Double.toString(objval), ILP._noteFile_gurobi_obj);
+    }
 
-        populateResultFromCurrentModel(result, getCurrentSolutionSnapshot());
+    private static boolean hasUsableSolution(int status) throws GRBException {
+        return status == GRB.Status.OPTIMAL || model.get(GRB.IntAttr.SolCount) > 0;
     }
 
     private static void populateResultFromCurrentModel(LpResult result, GurobiSolutionSnapshot solutionSnapshot) {
@@ -347,7 +368,7 @@ public class GurobiSolver {
                                              GurobiSolutionSnapshot solutionSnapshot) throws GRBException {
         PrintWriter outFile = null;
         try {
-            File ilpDir = ILP.getIlpDir();
+            File ilpDir = new File(ILP.getIlpDir(), "feasrelax");
             String reportFileName = ILP.getYearMonthCycle() + "_feasrelax.txt";
             outFile = Tools.openFile(ilpDir.getAbsolutePath(), reportFileName);
             double reportThreshold = model.get(GRB.DoubleParam.FeasibilityTol);
@@ -360,6 +381,7 @@ public class GurobiSolver {
             ILP.writeNoteLn("solution_count", Integer.toString(solutionCount), outFile);
             ILP.writeNoteLn("relax_objective", Double.toString(relaxObjective), outFile);
             if (solutionCount > 0) {
+                ILP.writeNoteLn("objective_mode", "original objective on the minimally relaxed model", outFile);
                 ILP.writeNoteLn("objective", Double.toString(model.get(GRB.DoubleAttr.ObjVal)), outFile);
             }
             ILP.writeNoteLn("threshold", Double.toString(reportThreshold), outFile);
