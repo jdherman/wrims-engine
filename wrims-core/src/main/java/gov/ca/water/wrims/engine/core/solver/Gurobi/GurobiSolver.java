@@ -3,6 +3,8 @@ package gov.ca.water.wrims.engine.core.solver.Gurobi;
 import com.gurobi.gurobi.*;
 
 import java.io.File;
+import java.io.IOException;
+import java.io.PrintWriter;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -17,15 +19,24 @@ import gov.ca.water.wrims.engine.core.commondata.wresldata.WeightElement;
 import gov.ca.water.wrims.engine.core.commondata.wresldata.Param;
 import gov.ca.water.wrims.engine.core.commondata.solverdata.*;
 import gov.ca.water.wrims.engine.core.components.ControlData;
-import gov.ca.water.wrims.engine.core.components.FilePaths;
 import gov.ca.water.wrims.engine.core.components.IntDouble;
 import gov.ca.water.wrims.engine.core.components.Error;
 import gov.ca.water.wrims.engine.core.evaluator.DataTimeSeries;
 import gov.ca.water.wrims.engine.core.evaluator.DssOperation;
 import gov.ca.water.wrims.engine.core.evaluator.EvalConstraint;
 import gov.ca.water.wrims.engine.core.ilp.ILP;
+import gov.ca.water.wrims.engine.core.wreslparser.elements.Tools;
 
 public class GurobiSolver {
+    private static class GurobiSolutionSnapshot {
+        private final String[] varNames;
+        private final double[] varValues;
+
+        private GurobiSolutionSnapshot(String[] varNames, double[] varValues) {
+            this.varNames = varNames;
+            this.varValues = varValues;
+        }
+    }
 
     public static Map<String, Double> varDoubleMap;
     static GRBEnv env;
@@ -110,53 +121,19 @@ public class GurobiSolver {
             int optimstatus = model.get(GRB.IntAttr.Status);
             result.status = model.get(GRB.IntAttr.Status);
 
-            if (optimstatus == GRB.Status.INF_OR_UNBD) {
-
-                System.out.println("Infeasible or unbounded, rerunning with custom parameters");
-
-                // parameters determined by DWR to help infeasible cases
-                // model.getEnv().set(GRB.IntParam.Presolve, 0);
-                model.set(GRB.DoubleParam.FeasibilityTol, 1e-4); // default 1e-6
-                model.set(GRB.DoubleParam.IntFeasTol, 1e-4); // default 1e-5
-                model.set(GRB.IntParam.MIPFocus, 1); // default 0
-                model.set(GRB.IntParam.ZeroObjNodes, 1000); // default -1;
-
-                model.optimize();
-                optimstatus = model.get(GRB.IntAttr.Status);
-                result.status = model.get(GRB.IntAttr.Status);
-            }
-
             if (optimstatus == GRB.Status.OPTIMAL) {
-
-                double objval = model.get(GRB.DoubleAttr.ObjVal);
-                //System.out.println("Optimal objective: " + objval);
-
-
-                GRBVar[] allVars = model.getVars();
-                //  String[] allVarNames = model.get(GRB.StringAttr.VarName,allVars);
-                //  double[] allValues = model.get(GRB.DoubleAttr.X,allVars);
-
-                result.varNames = model.get(GRB.StringAttr.VarName, allVars);
-                result.varValues = model.get(GRB.DoubleAttr.X, allVars);
-
-                ControlData.gurobi_objective = objval;
-                String objValueStr = Double.toString(objval);
-
-                // ILP.writeNoteLn(ILP.getYearMonthCycle(), String.format("%9.6f", (endT - beginT) / 1000.0), ILP._noteFile_gurobi_time);
-                ILP.writeNoteLn(ILP.getYearMonthCycle(), objValueStr, ILP._noteFile_gurobi_obj);
-
+                populateResultFromCurrentModel(result);
                 collectDvar(result);
                 assignDvar();
 
             } else if (optimstatus == GRB.Status.INFEASIBLE || optimstatus == GRB.Status.INF_OR_UNBD) {
-
-                Error.addSolvingError("Model is infeasible");
-                //System.out.println("Model is infeasible");
-
-                // Compute and write out IIS
-                String IISFilePath = new File(FilePaths.mainDirectory, "Gurobi_infeasible.ilp").getAbsolutePath();
-                model.computeIIS();
-                model.write(IISFilePath);
+                boolean recovered = solveWithFeasRelax(result, optimstatus);
+                if (recovered) {
+                    collectDvar(result);
+                    assignDvar();
+                } else {
+                    Error.addSolvingError("Model is infeasible after Gurobi feasRelax");
+                }
             } else if (optimstatus == GRB.Status.UNBOUNDED) {
                 Error.addSolvingError("Model is unbounded");
                 //System.out.println("Model is unbounded");
@@ -287,6 +264,180 @@ public class GurobiSolver {
 
         }
 
+    }
+
+    private static boolean solveWithFeasRelax(LpResult result, int originalStatus) throws GRBException {
+
+        System.out.println("Gurobi feasRelax invoked for " + ILP.getYearMonthCycle() + " after status " + originalStatus);
+        ILP.writeNoteLn(ILP.getYearMonthCycle(), "Gurobi feasRelax invoked after status " + originalStatus, ILP._noteFile);
+
+        // feasRelax(relaxobjtype, minrelax, vrelax, crelax):
+        // 0 uses the default relaxation cost metric, true enforces minimum relaxation first,
+        // true allows variable bound relaxation, and true allows constraint relaxation.
+        double relaxObjective = model.feasRelax(0, true, true, true);
+        applyBackupMipParamsForFeasRelax();
+        model.optimize();
+
+        int relaxedStatus = model.get(GRB.IntAttr.Status);
+        if (relaxedStatus == GRB.Status.INF_OR_UNBD) {
+            model.set(GRB.IntParam.DualReductions, 0);
+            model.optimize();
+            relaxedStatus = model.get(GRB.IntAttr.Status);
+        }
+        int solutionCount = model.get(GRB.IntAttr.SolCount);
+        result.status = relaxedStatus;
+        GurobiSolutionSnapshot solutionSnapshot = solutionCount > 0 ? getCurrentSolutionSnapshot() : null;
+        writeFeasRelaxReport(originalStatus, relaxedStatus, solutionCount, relaxObjective, solutionSnapshot);
+
+        // Continue the WRIMS run when Gurobi produced any relaxed solution, even if the
+        // status is not OPTIMAL, because the sequential model benefits from a usable fallback.
+        if (relaxedStatus == GRB.Status.OPTIMAL || solutionCount > 0) {
+            populateResultFromCurrentModel(result, solutionSnapshot);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void applyBackupMipParamsForFeasRelax() throws GRBException {
+        model.set(GRB.DoubleParam.FeasibilityTol, 1e-4);
+        model.set(GRB.DoubleParam.IntFeasTol, 1e-4);
+        model.set(GRB.IntParam.MIPFocus, 1);
+        model.set(GRB.IntParam.ZeroObjNodes, 1000);
+    }
+
+    private static void populateResultFromCurrentModel(LpResult result) throws GRBException {
+        double objval = model.get(GRB.DoubleAttr.ObjVal);
+        ControlData.gurobi_objective = objval;
+        ILP.writeNoteLn(ILP.getYearMonthCycle(), Double.toString(objval), ILP._noteFile_gurobi_obj);
+
+        populateResultFromCurrentModel(result, getCurrentSolutionSnapshot());
+    }
+
+    private static void populateResultFromCurrentModel(LpResult result, GurobiSolutionSnapshot solutionSnapshot) {
+        if (solutionSnapshot == null) {
+            throw new IllegalArgumentException("solutionSnapshot must not be null when populating Gurobi results");
+        }
+        ArrayList<String> originalNames = new ArrayList<String>();
+        ArrayList<Double> originalValues = new ArrayList<Double>();
+        Map<String, Dvar> dvarMap = SolverData.getDvarMap();
+
+        for (int i = 0; i < solutionSnapshot.varNames.length; i++) {
+            if (!isFeasRelaxArtificialVar(solutionSnapshot.varNames[i], dvarMap)) {
+                originalNames.add(solutionSnapshot.varNames[i]);
+                originalValues.add(solutionSnapshot.varValues[i]);
+            }
+        }
+
+        result.varNames = originalNames.toArray(new String[0]);
+        result.varValues = new double[originalValues.size()];
+        for (int i = 0; i < originalValues.size(); i++) {
+            result.varValues[i] = originalValues.get(i);
+        }
+    }
+
+    private static GurobiSolutionSnapshot getCurrentSolutionSnapshot() throws GRBException {
+        GRBVar[] allVars = model.getVars();
+        String[] allVarNames = model.get(GRB.StringAttr.VarName, allVars);
+        double[] allValues = model.get(GRB.DoubleAttr.X, allVars);
+        return new GurobiSolutionSnapshot(allVarNames, allValues);
+    }
+
+    private static void writeFeasRelaxReport(int originalStatus, int relaxedStatus, int solutionCount, double relaxObjective,
+                                             GurobiSolutionSnapshot solutionSnapshot) throws GRBException {
+        PrintWriter outFile = null;
+        try {
+            File ilpDir = ILP.getIlpDir();
+            String reportFileName = ILP.getYearMonthCycle() + "_feasrelax.txt";
+            outFile = Tools.openFile(ilpDir.getAbsolutePath(), reportFileName);
+            double reportThreshold = model.get(GRB.DoubleParam.FeasibilityTol);
+            Map<String, Dvar> dvarMap = SolverData.getDvarMap();
+
+            ILP.writeNoteLn("original_status", Integer.toString(originalStatus), outFile);
+            ILP.writeNoteLn("original_status_text", getGurobiStatusText(originalStatus), outFile);
+            ILP.writeNoteLn("relaxed_status", Integer.toString(relaxedStatus), outFile);
+            ILP.writeNoteLn("relaxed_status_text", getGurobiStatusText(relaxedStatus), outFile);
+            ILP.writeNoteLn("solution_count", Integer.toString(solutionCount), outFile);
+            ILP.writeNoteLn("relax_objective", Double.toString(relaxObjective), outFile);
+            if (solutionCount > 0) {
+                ILP.writeNoteLn("objective", Double.toString(model.get(GRB.DoubleAttr.ObjVal)), outFile);
+            }
+            ILP.writeNoteLn("threshold", Double.toString(reportThreshold), outFile);
+            ILP.writeNoteLn("relaxations", outFile);
+
+            ArrayList<String> relaxEntries = new ArrayList<String>();
+
+            if (solutionSnapshot != null) {
+                for (int i = 0; i < solutionSnapshot.varNames.length; i++) {
+                    if (isFeasRelaxArtificialVar(solutionSnapshot.varNames[i], dvarMap)
+                            && Math.abs(solutionSnapshot.varValues[i]) > reportThreshold) {
+                        relaxEntries.add(solutionSnapshot.varNames[i] + ": " + solutionSnapshot.varValues[i]);
+                    }
+                }
+            }
+
+            Collections.sort(relaxEntries);
+            if (solutionSnapshot == null) {
+                ILP.writeNoteLn("no_solution_available", outFile);
+            } else if (relaxEntries.isEmpty()) {
+                ILP.writeNoteLn("none_above_threshold", outFile);
+            } else {
+                for (String relaxEntry : relaxEntries) {
+                    ILP.writeNoteLn(relaxEntry, outFile);
+                }
+            }
+        } catch (IOException e) {
+            Error.addSolvingError("Unable to write Gurobi feasRelax report: " + e.getMessage());
+        } finally {
+            if (outFile != null) {
+                outFile.close();
+            }
+        }
+    }
+
+    private static boolean isFeasRelaxArtificialVar(String varName, Map<String, Dvar> dvarMap) {
+        return varName != null && varName.startsWith("Art") && !dvarMap.containsKey(varName);
+    }
+
+    private static String getGurobiStatusText(int status) {
+        switch (status) {
+            case GRB.Status.LOADED:
+                return "LOADED";
+            case GRB.Status.OPTIMAL:
+                return "OPTIMAL";
+            case GRB.Status.INFEASIBLE:
+                return "INFEASIBLE";
+            case GRB.Status.INF_OR_UNBD:
+                return "INF_OR_UNBD";
+            case GRB.Status.UNBOUNDED:
+                return "UNBOUNDED";
+            case GRB.Status.CUTOFF:
+                return "CUTOFF";
+            case GRB.Status.ITERATION_LIMIT:
+                return "ITERATION_LIMIT";
+            case GRB.Status.NODE_LIMIT:
+                return "NODE_LIMIT";
+            case GRB.Status.TIME_LIMIT:
+                return "TIME_LIMIT";
+            case GRB.Status.SOLUTION_LIMIT:
+                return "SOLUTION_LIMIT";
+            case GRB.Status.INTERRUPTED:
+                return "INTERRUPTED";
+            case GRB.Status.NUMERIC:
+                return "NUMERIC";
+            case GRB.Status.SUBOPTIMAL:
+                return "SUBOPTIMAL";
+            case GRB.Status.INPROGRESS:
+                return "INPROGRESS";
+            case GRB.Status.USER_OBJ_LIMIT:
+                return "USER_OBJ_LIMIT";
+            case GRB.Status.WORK_LIMIT:
+                return "WORK_LIMIT";
+            case GRB.Status.MEM_LIMIT:
+                return "MEM_LIMIT";
+            default:
+                return "STATUS_" + status;
+        }
     }
 
     private static void buildDirectModel() throws GRBException {
